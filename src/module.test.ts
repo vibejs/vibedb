@@ -79,6 +79,26 @@ it("reports an unavailable database", async () => {
   await app.close();
 });
 
+it("answers 503 when the ping hangs past the timeout", async () => {
+  const driver: DbDriver = {
+    async open() {
+      return {
+        db: {},
+        async migrate() {},
+        async close() {},
+        ping: () => new Promise<void>(() => {}),
+      };
+    },
+  };
+  @Module({ imports: [DbModule.forRoot({ schema: {}, driver, pingTimeoutMs: 20 })] })
+  class AppModule {}
+  const app = await VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) });
+  const health = await app.request("/db/health");
+  expect(health.status).toBe(503);
+  expect(await health.json()).toMatchObject({ code: DB_UNAVAILABLE });
+  await app.close();
+});
+
 it("fails bootstrap when migration throws and still closes", async () => {
   let closed = false;
   const driver: DbDriver = {
@@ -128,4 +148,7 @@ it("rejects a schema or driver that cannot be opened", () => {
   expect(() =>
     DbModule.forRoot({ schema: {}, driver: { open: "no" } as unknown as DbDriver }),
   ).toThrow(/driver/);
+  for (const pingTimeoutMs of [0, 1.5, -1]) {
+    expect(() => DbModule.forRoot({ schema: {}, driver, pingTimeoutMs })).toThrow(/pingTimeoutMs/);
+  }
 });
