@@ -7,8 +7,10 @@ The package name is `@usevibejs/db`.
 ## Install
 
 ```bash
-pnpm add @usevibejs/db @usevibejs/server @usevibejs/contract
+pnpm add @usevibejs/db @usevibejs/server @usevibejs/contract drizzle-orm
 ```
+
+`drizzle-orm` is a peer dependency, so your schema and this module share one copy.
 
 ## Quick start
 

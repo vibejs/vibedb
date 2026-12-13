@@ -62,7 +62,6 @@
     "version-packages": "changeset version && pnpm install --lockfile-only"
   },
   "dependencies": {
-    "drizzle-orm": "catalog:",
     "valibot": "catalog:"
   },
   "devDependencies": {
@@ -73,6 +72,7 @@
     "@usevibejs/contract": "catalog:",
     "@usevibejs/server": "catalog:",
     "@vitest/coverage-v8": "catalog:",
+    "drizzle-orm": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "pg": "catalog:",
@@ -84,6 +84,7 @@
     "@electric-sql/pglite": "^0.5.0",
     "@usevibejs/contract": "^0.1.0",
     "@usevibejs/server": "^0.1.0",
+    "drizzle-orm": "^0.45.4",
     "pg": "^8.23.0"
   },
   "peerDependenciesMeta": {
