@@ -12,6 +12,9 @@ export interface PostgresDriverOptions {
   readonly migrationsFolder?: string;
 }
 
+/** Advisory lock key that serializes migrations across app instances sharing one database. */
+const MIGRATION_LOCK = 0x76_69_62_65;
+
 /** A node-postgres driver. Install `pg` when you import `@usevibejs/db/postgres`. */
 export function postgresDriver(options: PostgresDriverOptions): DbDriver {
   const connectionString = options.connectionString?.trim();
@@ -26,7 +29,18 @@ export function postgresDriver(options: PostgresDriverOptions): DbDriver {
         db,
         async migrate() {
           if (options.migrationsFolder === undefined) return;
-          await migrate(db, { migrationsFolder: options.migrationsFolder });
+          // Drizzle's migrator takes no lock, so two instances booting together would both apply
+          // the same migration. The lock lives on one connection; destroying that connection
+          // afterwards releases it even when the migration fails.
+          const client = await pool.connect();
+          try {
+            await client.query("select pg_advisory_lock($1)", [MIGRATION_LOCK]);
+            await migrate(drizzle({ client, schema }), {
+              migrationsFolder: options.migrationsFolder,
+            });
+          } finally {
+            client.release(true);
+          }
         },
         async close() {
           await pool.end();
