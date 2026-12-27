@@ -1,25 +1,28 @@
 import { PGlite } from "@electric-sql/pglite";
-import { JsonLogger, Module } from "@usevibejs/server";
-import { VibeFactory } from "@usevibejs/server";
-import { expect, it } from "vitest";
+import {
+  inject,
+  JsonLogger,
+  Module,
+  token,
+  VibeFactory,
+  type OnModuleInit,
+} from "@usevibejs/server";
+import type { PgliteDatabase } from "drizzle-orm/pglite";
+import { expect, it, vi } from "vitest";
 import { writeMigrations } from "../test/database.ts";
-import { DB_INVALID_CONFIG, DB_MIGRATION_FAILED, DB_UNAVAILABLE, DbError } from "./errors.ts";
+import { DB_INVALID_CONFIG, DB_MIGRATION_FAILED, DB_UNAVAILABLE } from "./errors.ts";
 import { DB, DbModule, type DbDriver } from "./module.ts";
 import { pgliteDriver } from "./pglite.ts";
 
-it("migrates on bootstrap, answers the health contract, and closes on shutdown", async () => {
+const NOTES = 'CREATE TABLE "notes" ("id" text PRIMARY KEY);';
+const silent = { logger: new JsonLogger({ level: "silent" }) };
+
+it("migrates, answers the health contract, and closes on shutdown", async () => {
   const client = new PGlite();
-  const migrationsFolder = writeMigrations('CREATE TABLE "notes" ("id" text PRIMARY KEY);');
-  @Module({
-    imports: [
-      DbModule.forRoot({
-        schema: {},
-        driver: pgliteDriver({ client, migrationsFolder }),
-      }),
-    ],
-  })
+  const driver = pgliteDriver({ client, migrationsFolder: writeMigrations(NOTES) });
+  @Module({ imports: [DbModule.forRoot({ schema: {}, driver })] })
   class AppModule {}
-  const app = await VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) });
+  const app = await VibeFactory.create(AppModule, silent);
   const health = await app.request("/db/health");
   expect(health.status).toBe(200);
   expect(await health.json()).toEqual({ status: "ok" });
@@ -29,6 +32,33 @@ it("migrates on bootstrap, answers the health contract, and closes on shutdown",
   const opened = app.get(DB);
   await app.close();
   await expect(opened.ping()).rejects.toThrow(Error);
+});
+
+it("migrates before the app's own start-up code runs", async () => {
+  const client = new PGlite();
+  let notes: unknown[] | undefined;
+  class Notes implements OnModuleInit {
+    private readonly opened = inject(DB);
+    async onModuleInit(): Promise<void> {
+      const db = this.opened.db as PgliteDatabase;
+      notes = (await db.execute("select id from notes")).rows;
+    }
+  }
+  const Ready = token<Notes>("Ready");
+  @Module({
+    // The factory needs a class that injects DB, and is built before the factories of DbModule.
+    providers: [
+      Notes,
+      { provide: Ready, useFactory: (service: Notes) => service, inject: [Notes] },
+    ],
+  })
+  class NotesModule {}
+  const driver = pgliteDriver({ client, migrationsFolder: writeMigrations(NOTES) });
+  @Module({ imports: [NotesModule, DbModule.forRoot({ schema: {}, driver })] })
+  class AppModule {}
+  const app = await VibeFactory.create(AppModule, silent);
+  expect(notes).toEqual([]);
+  await app.close();
 });
 
 it("reports an unavailable database", async () => {
@@ -46,7 +76,7 @@ it("reports an unavailable database", async () => {
   };
   @Module({ imports: [DbModule.forRoot({ schema: {}, driver })] })
   class AppModule {}
-  const app = await VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) });
+  const app = await VibeFactory.create(AppModule, silent);
   const health = await app.request("/db/health");
   expect(health.status).toBe(503);
   expect(await health.json()).toMatchObject({ code: DB_UNAVAILABLE });
@@ -66,36 +96,36 @@ it("answers 503 when the ping hangs past the timeout", async () => {
   };
   @Module({ imports: [DbModule.forRoot({ schema: {}, driver, pingTimeoutMs: 20 })] })
   class AppModule {}
-  const app = await VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) });
+  const app = await VibeFactory.create(AppModule, silent);
   const health = await app.request("/db/health");
   expect(health.status).toBe(503);
   expect(await health.json()).toMatchObject({ code: DB_UNAVAILABLE });
   await app.close();
 });
 
-it("fails bootstrap when migration throws and still closes", async () => {
-  let closed = false;
+it("fails the start and closes the database when a migration fails", async () => {
+  const close = vi.fn<() => Promise<void>>(async () => {
+    throw new Error("already closed");
+  });
+  const cause = new Error("bad sql");
   const driver: DbDriver = {
     async open() {
       return {
         db: {},
         async migrate() {
-          throw new Error("bad sql");
+          throw cause;
         },
-        async close() {
-          closed = true;
-        },
+        close,
         async ping() {},
       };
     },
   };
   @Module({ imports: [DbModule.forRoot({ schema: {}, driver })] })
   class AppModule {}
-  await expect(
-    VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) }),
-  ).rejects.toMatchObject({ code: DB_MIGRATION_FAILED });
-  expect(closed).toBe(false);
-  expect(new DbError(DB_MIGRATION_FAILED, "x").name).toBe("DbError");
+  await expect(VibeFactory.create(AppModule, silent)).rejects.toMatchObject({
+    cause: { name: "DbError", code: DB_MIGRATION_FAILED, cause },
+  });
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it("rejects a schema or driver that cannot be opened", () => {

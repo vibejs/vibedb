@@ -36,23 +36,53 @@ it("releases the lock when a migration fails", async () => {
   const connectionString = await createDatabase();
   const failing = writeMigrations("select * from missing;");
   await expect(start({ connectionString, migrationsFolder: failing })).rejects.toMatchObject({
-    code: DB_MIGRATION_FAILED,
+    cause: { code: DB_MIGRATION_FAILED },
   });
   const app = await start({ connectionString, migrationsFolder: writeMigrations("select 1;") });
   await app.close();
 });
 
+it("names the migration lock when it stays taken", async () => {
+  const connectionString = await createDatabase();
+  const other = new Pool({ connectionString });
+  onTestFinished(() => other.end());
+  const holder = await other.connect();
+  await holder.query("select pg_advisory_lock($1)", [0x76_69_62_65]);
+  const migrationsFolder = writeMigrations(
+    "create table settings as select current_setting('lock_timeout') as lock_timeout",
+  );
+  const options = { connectionString, migrationsFolder, lockTimeoutMs: 100 };
+  await expect(start(options)).rejects.toMatchObject({
+    cause: {
+      code: DB_MIGRATION_FAILED,
+      cause: { message: expect.stringContaining("pg_advisory_lock(") },
+    },
+  });
+  holder.release(true);
+  const app = await start(options);
+  await app.close();
+  // The migration itself waits for its locks as long as the server lets it.
+  expect((await other.query("select * from settings")).rows).toEqual([{ lock_timeout: "0" }]);
+});
+
 it("uses the given pool and closes it on shutdown", async () => {
   const pool = new Pool({ connectionString: await createDatabase() });
-  const app = await start({ pool });
+  const app = await start({ pool, migrationsFolder: false });
   expect((await app.request("/db/health")).status).toBe(200);
   await app.close();
   expect(pool.ended).toBe(true);
 });
 
-it("rejects a missing connection", () => {
-  for (const options of [{}, { connectionString: "   " }]) {
-    expect(() => postgresDriver(options)).toThrow(
+it("rejects options that cannot work", () => {
+  const connectionString = "postgres://localhost/app";
+  for (const options of [
+    { migrationsFolder: false },
+    { migrationsFolder: false, connectionString: "   " },
+    { connectionString },
+    { migrationsFolder: false, connectionString, lockTimeoutMs: 0 },
+    { migrationsFolder: false, connectionString, lockTimeoutMs: 1.5 },
+  ]) {
+    expect(() => postgresDriver(options as PostgresDriverOptions)).toThrow(
       expect.objectContaining({ code: DB_INVALID_CONFIG }),
     );
   }

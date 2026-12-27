@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { DB_INVALID_CONFIG, DbError } from "./errors.ts";
+import { assertMigrationsFolder, migrateAndLog } from "./migrations.ts";
 import type { DbDriver } from "./module.ts";
 
 interface PgliteOptions {
@@ -12,8 +13,8 @@ interface PgliteOptions {
   readonly memory?: true;
   /** A caller-owned client. The module still closes it on shutdown. */
   readonly client?: PGlite;
-  /** Drizzle migrations folder. Omitted means there is nothing to migrate. */
-  readonly migrationsFolder?: string;
+  /** The folder of the Drizzle migrations. `false` says that the database has none. */
+  readonly migrationsFolder: string | false;
 }
 
 /** Needs one of `dataDir`, `memory` and `client`. */
@@ -22,22 +23,25 @@ export type PgliteDriverOptions = PgliteOptions &
 
 /** A PGlite driver for tests and single-process apps. */
 export function pgliteDriver(options: PgliteDriverOptions): DbDriver {
-  const { dataDir, memory, client: given } = options;
+  const { dataDir, memory, client: given, migrationsFolder } = options;
   if ([dataDir?.trim(), memory, given].filter(Boolean).length !== 1) {
     throw new DbError(
       DB_INVALID_CONFIG,
       "pgliteDriver needs exactly one of dataDir, client and memory: true, which loses the data when the process stops.",
     );
   }
+  assertMigrationsFolder(migrationsFolder);
   return {
-    async open(schema) {
+    async open(schema, logger) {
       const client = given ?? new PGlite(dataDir);
       const db = drizzle({ client, schema });
       return {
         db,
         async migrate() {
-          if (options.migrationsFolder === undefined) return;
-          await migrate(db, { migrationsFolder: options.migrationsFolder });
+          if (migrationsFolder === false) return;
+          await migrateAndLog(db, migrationsFolder, logger, () =>
+            migrate(db, { migrationsFolder }),
+          );
         },
         async close() {
           await client.close();

@@ -3,11 +3,11 @@ import {
   Controller,
   Handle,
   HttpError,
+  Logger,
   Module,
   inject,
   token,
   type DynamicModule,
-  type OnApplicationBootstrap,
   type OnApplicationShutdown,
   type Token,
 } from "@usevibejs/server";
@@ -22,12 +22,15 @@ export interface OpenedDatabase<TDb = unknown> {
   ping(): Promise<void>;
 }
 
-/** Opens a database for a Drizzle schema. The module migrates it on bootstrap and closes it on shutdown. */
+/**
+ * Opens a database for a Drizzle schema. The module migrates it before anything can inject it, and
+ * closes it on shutdown. `logger` is the logger of the application.
+ */
 export interface DbDriver<
   TSchema extends Record<string, unknown> = Record<string, unknown>,
   TDb = unknown,
 > {
-  open(schema: TSchema): Promise<OpenedDatabase<TDb>>;
+  open(schema: TSchema, logger: Logger): Promise<OpenedDatabase<TDb>>;
 }
 
 export interface DbModuleOptions<
@@ -58,20 +61,25 @@ async function within(ping: Promise<void>, ms: number): Promise<void> {
   }
 }
 
-class DbLifecycle implements OnApplicationBootstrap, OnApplicationShutdown {
+class DbLifecycle implements OnApplicationShutdown {
   private readonly opened = inject(DB);
-
-  async onApplicationBootstrap(): Promise<void> {
-    try {
-      await this.opened.migrate();
-    } catch (error) {
-      throw new DbError(DB_MIGRATION_FAILED, "Database migration failed.", { cause: error });
-    }
-  }
 
   async onApplicationShutdown(): Promise<void> {
     await this.opened.close();
   }
+}
+
+/** Opens and migrates the database, so everything that injects it finds the current tables. */
+async function openMigrated(options: DbModuleOptions, logger: Logger): Promise<OpenedDatabase> {
+  const opened = await options.driver.open(options.schema, logger);
+  try {
+    await opened.migrate();
+  } catch (error) {
+    // The migration error is the one to report, also when closing fails too.
+    await opened.close().catch(() => {});
+    throw new DbError(DB_MIGRATION_FAILED, "Database migration failed.", { cause: error });
+  }
+  return opened;
 }
 
 @Controller(dbHealth)
@@ -103,7 +111,7 @@ function assertOptions(options: DbModuleOptions): void {
   }
 }
 
-/** Opens `driver` for `schema`, migrates on bootstrap, and closes on shutdown. */
+/** Opens `driver` for `schema`, migrates it while the application starts, and closes it on shutdown. */
 @Module({})
 export class DbModule {
   static forRoot<TSchema extends Record<string, unknown>, TDb>(
@@ -117,7 +125,9 @@ export class DbModule {
       providers: [
         DbLifecycle,
         { provide: PING_TIMEOUT, useValue: options.pingTimeoutMs ?? 2000 },
-        { provide: DB, useFactory: () => options.driver.open(options.schema) },
+        // Not `inject: [Logger]`: a factory with a class in that list is built after the others, and
+        // a class that another factory needs could not inject DB.
+        { provide: DB, useFactory: () => openMigrated(options, inject(Logger)) },
       ],
       exports: [DB],
     };
