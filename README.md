@@ -193,7 +193,7 @@ it("adds a note and lists it", async () => {
 
 ## Error codes
 
-[docs/errors.md](docs/errors.md) says how to fix each one.
+[docs/errors.md](docs/errors.md) says how to fix each one. So does `vibejs explain <code>`.
 
 ## Local development
 
