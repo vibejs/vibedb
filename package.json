@@ -57,6 +57,7 @@
     "fmt:check": "oxfmt --check",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:postgres": "vitest run --coverage --config vitest.postgres.config.ts",
     "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test:coverage",
     "precheck": "pnpm build",
     "version-packages": "changeset version && pnpm install --lockfile-only"

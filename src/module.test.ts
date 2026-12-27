@@ -1,46 +1,20 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { JsonLogger, Module } from "@usevibejs/server";
 import { VibeFactory } from "@usevibejs/server";
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
+import { writeMigrations } from "../test/database.ts";
 import { DB_INVALID_CONFIG, DB_MIGRATION_FAILED, DB_UNAVAILABLE, DbError } from "./errors.ts";
 import { DB, DbModule, type DbDriver } from "./module.ts";
 import { pgliteDriver } from "./pglite.ts";
 
-const dirs: string[] = [];
-
-afterEach(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-  dirs.length = 0;
-});
-
-function migrations(): string {
-  const dir = mkdtempSync(join(tmpdir(), "vibedb-"));
-  dirs.push(dir);
-  mkdirSync(join(dir, "meta"));
-  writeFileSync(join(dir, "0000_init.sql"), 'CREATE TABLE "notes" ("id" text PRIMARY KEY);');
-  writeFileSync(
-    join(dir, "meta", "_journal.json"),
-    JSON.stringify({
-      version: "7",
-      dialect: "postgresql",
-      entries: [
-        { idx: 0, version: "7", when: 1_700_000_000_000, tag: "0000_init", breakpoints: true },
-      ],
-    }),
-  );
-  return dir;
-}
-
 it("migrates on bootstrap, answers the health contract, and closes on shutdown", async () => {
   const client = new PGlite();
+  const migrationsFolder = writeMigrations('CREATE TABLE "notes" ("id" text PRIMARY KEY);');
   @Module({
     imports: [
       DbModule.forRoot({
         schema: {},
-        driver: pgliteDriver({ client, migrationsFolder: migrations() }),
+        driver: pgliteDriver({ client, migrationsFolder }),
       }),
     ],
   })

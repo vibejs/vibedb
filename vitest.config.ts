@@ -8,7 +8,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      exclude: ["**/*.test.ts", "**/*.test-d.ts"],
+      // vitest.postgres.config.ts covers the Postgres driver.
+      exclude: ["**/*.test.ts", "**/*.test-d.ts", "src/postgres.ts"],
       thresholds: { 100: true, perFile: true },
     },
   },
