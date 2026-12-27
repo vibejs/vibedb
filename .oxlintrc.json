@@ -17,6 +17,12 @@
       "rules": {
         "import/no-default-export": "off"
       }
+    },
+    {
+      "files": ["examples/notes/ui/test-setup.ts"],
+      "rules": {
+        "import/no-unassigned-import": "off"
+      }
     }
   ],
   "ignorePatterns": ["dist/**", "coverage/**"]

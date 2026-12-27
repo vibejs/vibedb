@@ -86,8 +86,8 @@
   },
   "peerDependencies": {
     "@electric-sql/pglite": "^0.5.0",
-    "@usevibejs/contract": "^0.1.0",
-    "@usevibejs/server": "^0.1.0",
+    "@usevibejs/contract": "^0.2.0",
+    "@usevibejs/server": "^0.2.0",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.0"
   },

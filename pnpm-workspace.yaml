@@ -7,12 +7,12 @@ catalog:
   "@electric-sql/pglite": "0.5.15"
   "@types/node": "24.19.2"
   "@types/pg": "8.23.1"
-  "@usevibejs/cli": "0.1.0"
-  "@usevibejs/compiler": "0.1.0"
-  "@usevibejs/contract": "0.1.0"
-  "@usevibejs/language-tools": "0.1.0"
-  "@usevibejs/server": "0.1.0"
-  "@usevibejs/ui": "0.1.0"
+  "@usevibejs/cli": "0.2.0"
+  "@usevibejs/compiler": "0.2.0"
+  "@usevibejs/contract": "0.2.0"
+  "@usevibejs/language-tools": "0.2.0"
+  "@usevibejs/server": "0.2.0"
+  "@usevibejs/ui": "0.2.0"
   "@vitest/coverage-v8": "5.0.5"
   "drizzle-kit": "0.31.11"
   "drizzle-orm": "0.45.4"
@@ -27,12 +27,12 @@ catalog:
   "vitest": "5.0.5"
 catalogs:
   ts-next:
-    "typescript": "7.1.0-dev.20261015.1"
+    "typescript": "7.1.2"
 minimumReleaseAgeExclude:
-  - "@usevibejs/contract@0.1.0"
-  - "@usevibejs/errors@0.1.0"
-  - "@usevibejs/server@0.1.0"
-  - "@usevibejs/ui@0.1.0"
+  - "@usevibejs/contract@0.2.0"
+  - "@usevibejs/errors@0.2.0"
+  - "@usevibejs/server@0.2.0"
+  - "@usevibejs/ui@0.2.0"
 overrides:
   # drizzle-kit still depends on a package that pins an esbuild with a known vulnerability.
   "@esbuild-kit/core-utils>esbuild": "0.28.2"

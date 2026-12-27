@@ -1,0 +1,79 @@
+{
+  "GET /api/db/health": {
+    "access": "public",
+    "errors": {
+      "DB_UNAVAILABLE": 503
+    },
+    "response": {
+      "properties": {
+        "status": {
+          "const": "ok"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "status": 200
+  },
+  "GET /api/notes": {
+    "access": "public",
+    "response": {
+      "items": {
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "status": 200
+  },
+  "POST /api/notes": {
+    "access": "public",
+    "body": {
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "type": "string",
+          "x-rules": [
+            "trim"
+          ]
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "invalidates": [
+      "GET /api/notes"
+    ],
+    "response": {
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "status": 200
+  }
+}
