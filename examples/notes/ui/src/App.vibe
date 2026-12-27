@@ -1,0 +1,32 @@
+<script setup lang="ts">
+import { inject, ref, useAsync } from "@usevibejs/ui";
+import { API } from "./api.ts";
+
+const api = inject(API)!;
+const { data: notes, refresh } = useAsync((signal) => api.notes.list(undefined, { signal }));
+const text = ref("");
+const failure = ref("");
+
+async function add() {
+  const added = await api.notes.add({ body: { text: text.value } });
+  failure.value = added.ok ? "" : added.error.code;
+  if (!added.ok) return;
+  text.value = "";
+  await refresh();
+}
+</script>
+
+<template>
+  <main>
+    <h1>Notes</h1>
+    <form @submit.prevent="add">
+      <label>New note <input v-model="text" required /></label>
+      <button>Add</button>
+    </form>
+    <p v-if="failure" role="alert">{{ failure }}</p>
+    <ul v-if="notes?.ok">
+      <li v-for="note in notes.data" :key="note.id">{{ note.text }}</li>
+    </ul>
+    <p v-else-if="notes" role="alert">{{ notes.error.code }}</p>
+  </main>
+</template>

@@ -31,4 +31,7 @@ jobs:
       - run: pnpm test:postgres
         env:
           VIBEDB_TEST_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: pnpm examples:check
+      # Changes a file when the migrations of the example are behind its schema.
+      - run: pnpm --filter ./examples/notes db:generate
       - run: git diff --exit-code

@@ -17,6 +17,8 @@
   },
   "files": [
     "dist",
+    "docs",
+    "CHANGELOG.md",
     "README.md",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md"
@@ -51,12 +53,13 @@
   },
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit && node scripts/check-codes.ts",
+    "typecheck": "tsc --noEmit && node scripts/check-codes.ts && node scripts/check-readme.ts",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "examples:check": "pnpm --filter ./examples/notes check && pnpm --filter ./examples/notes build && node scripts/check-example.ts",
     "test:postgres": "vitest run --coverage --config vitest.postgres.config.ts",
     "check": "pnpm fmt:check && pnpm lint && pnpm typecheck && pnpm test:coverage",
     "precheck": "pnpm build",

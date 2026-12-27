@@ -1,0 +1,37 @@
+{
+  "name": "notes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vibejs dev",
+    "build": "vibejs build",
+    "check": "vibejs check",
+    "start": "node server/dist/main.js",
+    "db:generate": "drizzle-kit generate --dialect=postgresql --schema=server/src/db/schema.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@usevibejs/contract": "catalog:",
+    "@usevibejs/db": "workspace:*",
+    "@usevibejs/server": "catalog:",
+    "@usevibejs/ui": "catalog:",
+    "drizzle-orm": "catalog:",
+    "pg": "catalog:",
+    "valibot": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@usevibejs/cli": "catalog:",
+    "@usevibejs/compiler": "catalog:",
+    "@usevibejs/language-tools": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "drizzle-kit": "catalog:",
+    "jsdom": "catalog:",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "typescript": "catalog:ts-next",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
