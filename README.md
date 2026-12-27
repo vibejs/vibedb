@@ -20,10 +20,13 @@ pnpm add @usevibejs/db @usevibejs/server @usevibejs/contract drizzle-orm
 import { DbModule } from "@usevibejs/db";
 import { pgliteDriver } from "@usevibejs/db/pglite";
 
-DbModule.forRoot({ schema, driver: pgliteDriver({ migrationsFolder: "./drizzle" }) });
+DbModule.forRoot({
+  schema,
+  driver: pgliteDriver({ dataDir: "./data", migrationsFolder: "./drizzle" }),
+});
 ```
 
-Install `pg` before importing `@usevibejs/db/postgres`. Tests and single-process apps can use `@usevibejs/db/pglite`.
+Install `pg` before importing `@usevibejs/db/postgres`. Tests and single-process apps can use `@usevibejs/db/pglite`. `dataDir` is the folder that keeps the data; in a container, put it on a volume. A test passes `memory: true` instead, and its data is gone when the process stops.
 
 ## Error codes
 
