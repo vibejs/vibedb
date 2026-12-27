@@ -31,7 +31,7 @@ it("migrates, answers the health contract, and closes on shutdown", async () => 
   expect(rows.rows).toEqual([{ id: "a" }]);
   const opened = app.get(DB);
   await app.close();
-  await expect(opened.ping()).rejects.toThrow(Error);
+  await expect(opened.ping(1000)).rejects.toThrow(Error);
 });
 
 it("migrates before the app's own start-up code runs", async () => {

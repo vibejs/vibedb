@@ -19,7 +19,8 @@ export interface OpenedDatabase<TDb = unknown> {
   readonly db: TDb;
   migrate(): Promise<void>;
   close(): Promise<void>;
-  ping(): Promise<void>;
+  /** Rejects when the database does not answer. After `timeoutMs` nobody waits for the answer. */
+  ping(timeoutMs: number): Promise<void>;
 }
 
 /**
@@ -90,7 +91,7 @@ class DbHealthController {
   @Handle(dbHealth.check)
   async check(): Promise<{ status: "ok" }> {
     try {
-      await within(this.opened.ping(), this.timeoutMs);
+      await within(this.opened.ping(this.timeoutMs), this.timeoutMs);
     } catch (error) {
       throw new HttpError(503, DB_UNAVAILABLE, "Database is unavailable.", { cause: error });
     }

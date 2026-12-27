@@ -15,9 +15,9 @@ const logger = new JsonLogger({ write: (line) => lines.push(line) });
 it("opens an owned client and skips migrations when the app says that it has none", async () => {
   const opened = await pgliteDriver({ memory: true, migrationsFolder: false }).open({}, logger);
   await opened.migrate();
-  await opened.ping();
+  await opened.ping(1000);
   await opened.close();
-  await expect(opened.ping()).rejects.toThrow(Error);
+  await expect(opened.ping(1000)).rejects.toThrow(Error);
 });
 
 it("keeps the data of a dataDir after a restart", async () => {

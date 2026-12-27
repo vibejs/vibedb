@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool, type PoolClient, type PoolConfig } from "pg";
@@ -48,6 +47,10 @@ export function postgresDriver(options: PostgresDriverOptions): DbDriver {
   return {
     async open(schema, logger) {
       const pool = options.pool ?? new Pool({ connectionString });
+      // Without a listener, a connection that breaks while nobody uses it stops the process.
+      pool.on("error", (error) => logger.warn("database connection lost", { error }));
+      // The same goes for one that breaks between two queries of a transaction. The next one fails.
+      pool.on("connect", (client) => client.on("error", () => {}));
       const db = drizzle({ client: pool, schema });
       return {
         db,
@@ -70,8 +73,10 @@ export function postgresDriver(options: PostgresDriverOptions): DbDriver {
         async close() {
           await pool.end();
         },
-        async ping() {
-          await db.execute(sql`select 1`);
+        async ping(timeoutMs) {
+          // The timeout also closes the connection, so hanging pings do not fill the pool.
+          const query = { text: "select 1", query_timeout: timeoutMs };
+          await pool.query(query);
         },
       };
     },
