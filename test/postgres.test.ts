@@ -2,13 +2,14 @@ import { JsonLogger, Module, VibeFactory, type App } from "@usevibejs/server";
 import { Pool } from "pg";
 import { expect, it, onTestFinished } from "vitest";
 import { DB_INVALID_CONFIG, DB_MIGRATION_FAILED } from "../src/errors.ts";
-import { DbModule } from "../src/module.ts";
+import { defineDb } from "../src/module.ts";
 import { postgresDriver, type PostgresDriverOptions } from "../src/postgres.ts";
 import { createDatabase, writeMigrations } from "./database.ts";
 
 /** Starts a copy of the app. */
 function start(options: PostgresDriverOptions): Promise<App> {
-  @Module({ imports: [DbModule.forRoot({ schema: {}, driver: postgresDriver(options) })] })
+  const { DbModule } = defineDb({ schema: {}, driver: postgresDriver(() => options) });
+  @Module({ imports: [DbModule] })
   class AppModule {}
   return VibeFactory.create(AppModule, { logger: new JsonLogger({ level: "silent" }) });
 }
@@ -73,7 +74,7 @@ it("uses the given pool and closes it on shutdown", async () => {
   expect(pool.ended).toBe(true);
 });
 
-it("rejects options that cannot work", () => {
+it("rejects options that cannot work", async () => {
   const connectionString = "postgres://localhost/app";
   for (const options of [
     { migrationsFolder: false },
@@ -82,8 +83,8 @@ it("rejects options that cannot work", () => {
     { migrationsFolder: false, connectionString, lockTimeoutMs: 0 },
     { migrationsFolder: false, connectionString, lockTimeoutMs: 1.5 },
   ]) {
-    expect(() => postgresDriver(options as PostgresDriverOptions)).toThrow(
-      expect.objectContaining({ code: DB_INVALID_CONFIG }),
-    );
+    await expect(start(options as PostgresDriverOptions)).rejects.toMatchObject({
+      cause: { code: DB_INVALID_CONFIG },
+    });
   }
 });

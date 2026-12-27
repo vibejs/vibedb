@@ -1,7 +1,7 @@
 {
   "name": "@usevibejs/db",
   "version": "0.1.0",
-  "description": "Drizzle module for vibe.js. Migrate on bootstrap, close on shutdown.",
+  "description": "Drizzle module for vibe.js. Migrates at start, closes on shutdown.",
   "keywords": [
     "typescript",
     "vibejs"

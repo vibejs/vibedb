@@ -1,9 +1,9 @@
 export { dbHealth } from "./contract.ts";
 export { DB_INVALID_CONFIG, DB_MIGRATION_FAILED, DB_UNAVAILABLE, DbError } from "./errors.ts";
 export {
-  DB,
-  DbModule,
+  defineDb,
   type DbDriver,
-  type DbModuleOptions,
+  type DbOptions,
+  type DefinedDb,
   type OpenedDatabase,
 } from "./module.ts";

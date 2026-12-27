@@ -5,78 +5,115 @@ import {
   Module,
   token,
   VibeFactory,
+  type App,
+  type Class,
   type OnModuleInit,
 } from "@usevibejs/server";
-import type { PgliteDatabase } from "drizzle-orm/pglite";
+import { Test } from "@usevibejs/server/testing";
+import { pgTable, text } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/pglite";
 import { expect, it, vi } from "vitest";
 import { writeMigrations } from "../test/database.ts";
 import { DB_INVALID_CONFIG, DB_MIGRATION_FAILED, DB_UNAVAILABLE } from "./errors.ts";
-import { DB, DbModule, type DbDriver } from "./module.ts";
+import { defineDb, type DbDriver, type DbOptions, type OpenedDatabase } from "./module.ts";
 import { pgliteDriver } from "./pglite.ts";
 
+const notes = pgTable("notes", { id: text().primaryKey() });
+const schema = { notes };
 const NOTES = 'CREATE TABLE "notes" ("id" text PRIMARY KEY);';
-const silent = { logger: new JsonLogger({ level: "silent" }) };
+const logger = new JsonLogger({ level: "silent" });
 
-it("migrates, answers the health contract, and closes on shutdown", async () => {
+/** Starts an app that imports `modules`. */
+function start(...modules: Class[]): Promise<App> {
+  @Module({ imports: modules })
+  class AppModule {}
+  return VibeFactory.create(AppModule, { logger });
+}
+
+/** A driver whose database does nothing, except for `parts`. */
+function fakeDriver(parts: Partial<OpenedDatabase>): DbDriver {
+  const nothing = async () => {};
+  return async () => ({ db: {}, migrate: nothing, close: nothing, ping: nothing, ...parts });
+}
+
+it("opens a typed database, answers the health contract, and closes on shutdown", async () => {
   const client = new PGlite();
   const driver = pgliteDriver({ client, migrationsFolder: writeMigrations(NOTES) });
-  @Module({ imports: [DbModule.forRoot({ schema: {}, driver })] })
-  class AppModule {}
-  const app = await VibeFactory.create(AppModule, silent);
+  const { DB, DbModule } = defineDb({ schema, driver });
+  const app = await start(DbModule);
   const health = await app.request("/db/health");
   expect(health.status).toBe(200);
   expect(await health.json()).toEqual({ status: "ok" });
-  await client.query(`insert into notes (id) values ('a')`);
-  const rows = await client.query<{ id: string }>(`select id from notes`);
-  expect(rows.rows).toEqual([{ id: "a" }]);
-  const opened = app.get(DB);
+  const db = app.get(DB);
+  await db.insert(notes).values({ id: "a" });
+  const found: { id: string }[] = await db.query.notes.findMany();
+  expect(found).toEqual([{ id: "a" }]);
+  // @ts-expect-error -- the schema has no such table
+  expect(db.query.tasks).toBeUndefined();
   await app.close();
-  await expect(opened.ping(1000)).rejects.toThrow(Error);
+  expect(client.closed).toBe(true);
 });
 
 it("migrates before the app's own start-up code runs", async () => {
-  const client = new PGlite();
-  let notes: unknown[] | undefined;
+  const driver = pgliteDriver({ memory: true, migrationsFolder: writeMigrations(NOTES) });
+  const { DB, DbModule } = defineDb({ schema, driver });
+  let found: unknown[] | undefined;
   class Notes implements OnModuleInit {
-    private readonly opened = inject(DB);
+    private readonly db = inject(DB);
     async onModuleInit(): Promise<void> {
-      const db = this.opened.db as PgliteDatabase;
-      notes = (await db.execute("select id from notes")).rows;
+      found = await this.db.select().from(notes);
     }
   }
   const Ready = token<Notes>("Ready");
   @Module({
-    // The factory needs a class that injects DB, and is built before the factories of DbModule.
+    // The factory needs a class that injects DB, and is listed before the factory of DB.
     providers: [
       Notes,
       { provide: Ready, useFactory: (service: Notes) => service, inject: [Notes] },
     ],
   })
   class NotesModule {}
-  const driver = pgliteDriver({ client, migrationsFolder: writeMigrations(NOTES) });
-  @Module({ imports: [NotesModule, DbModule.forRoot({ schema: {}, driver })] })
-  class AppModule {}
-  const app = await VibeFactory.create(AppModule, silent);
-  expect(notes).toEqual([]);
+  const app = await start(NotesModule, DbModule);
+  expect(found).toEqual([]);
   await app.close();
 });
 
+it("reads the options of a driver when the app starts", async () => {
+  class Config {
+    readonly dataDir = "memory://";
+  }
+  @Module({ global: true, providers: [Config], exports: [Config] })
+  class ConfigModule {}
+  const driver = pgliteDriver(() => ({
+    dataDir: inject(Config).dataDir,
+    migrationsFolder: false,
+  }));
+  const { DB, DbModule } = defineDb({ schema, driver });
+  const app = await start(ConfigModule, DbModule);
+  expect((await app.get(DB).execute("select 1 as one")).rows).toEqual([{ one: 1 }]);
+  await app.close();
+});
+
+it("opens nothing when a test replaces the database", async () => {
+  const open = vi.fn<DbDriver>();
+  const { DB, DbModule } = defineDb({ schema, driver: open });
+  const client = new PGlite();
+  const app = await Test.createTestingModule({ imports: [DbModule], logger })
+    .overrideProvider(DB)
+    .useValue(drizzle({ client, schema }))
+    .compile();
+  expect((await app.request("/db/health")).status).toBe(200);
+  await app.close();
+  expect(open).not.toHaveBeenCalled();
+  expect(client.closed).toBe(false);
+  await client.close();
+});
+
 it("reports an unavailable database", async () => {
-  const driver: DbDriver = {
-    async open() {
-      return {
-        db: {},
-        async migrate() {},
-        async close() {},
-        async ping() {
-          throw new Error("down");
-        },
-      };
-    },
+  const ping = async () => {
+    throw new Error("down");
   };
-  @Module({ imports: [DbModule.forRoot({ schema: {}, driver })] })
-  class AppModule {}
-  const app = await VibeFactory.create(AppModule, silent);
+  const app = await start(defineDb({ schema, driver: fakeDriver({ ping }) }).DbModule);
   const health = await app.request("/db/health");
   expect(health.status).toBe(503);
   expect(await health.json()).toMatchObject({ code: DB_UNAVAILABLE });
@@ -84,19 +121,8 @@ it("reports an unavailable database", async () => {
 });
 
 it("answers 503 when the ping hangs past the timeout", async () => {
-  const driver: DbDriver = {
-    async open() {
-      return {
-        db: {},
-        async migrate() {},
-        async close() {},
-        ping: () => new Promise<void>(() => {}),
-      };
-    },
-  };
-  @Module({ imports: [DbModule.forRoot({ schema: {}, driver, pingTimeoutMs: 20 })] })
-  class AppModule {}
-  const app = await VibeFactory.create(AppModule, silent);
+  const driver = fakeDriver({ ping: () => new Promise<void>(() => {}) });
+  const app = await start(defineDb({ schema, driver, pingTimeoutMs: 20 }).DbModule);
   const health = await app.request("/db/health");
   expect(health.status).toBe(503);
   expect(await health.json()).toMatchObject({ code: DB_UNAVAILABLE });
@@ -104,55 +130,28 @@ it("answers 503 when the ping hangs past the timeout", async () => {
 });
 
 it("fails the start and closes the database when a migration fails", async () => {
-  const close = vi.fn<() => Promise<void>>(async () => {
-    throw new Error("already closed");
-  });
   const cause = new Error("bad sql");
-  const driver: DbDriver = {
-    async open() {
-      return {
-        db: {},
-        async migrate() {
-          throw cause;
-        },
-        close,
-        async ping() {},
-      };
-    },
-  };
-  @Module({ imports: [DbModule.forRoot({ schema: {}, driver })] })
-  class AppModule {}
-  await expect(VibeFactory.create(AppModule, silent)).rejects.toMatchObject({
+  const close = vi.fn<() => Promise<void>>().mockRejectedValue(new Error("already closed"));
+  const driver = fakeDriver({ migrate: () => Promise.reject(cause), close });
+  await expect(start(defineDb({ schema, driver }).DbModule)).rejects.toMatchObject({
     cause: { name: "DbError", code: DB_MIGRATION_FAILED, cause },
   });
   expect(close).toHaveBeenCalledOnce();
 });
 
-it("rejects a schema or driver that cannot be opened", () => {
-  const driver: DbDriver = {
-    async open() {
-      throw new Error("unused");
-    },
-  };
-  expect(() =>
-    DbModule.forRoot({ schema: null as unknown as Record<string, unknown>, driver }),
-  ).toThrow(expect.objectContaining({ code: DB_INVALID_CONFIG }));
-  expect(() =>
-    DbModule.forRoot({ schema: 1 as unknown as Record<string, unknown>, driver }),
-  ).toThrow(/schema/);
-  expect(() =>
-    DbModule.forRoot({ schema: [] as unknown as Record<string, unknown>, driver }),
-  ).toThrow(/schema/);
-  expect(() => DbModule.forRoot({ schema: {}, driver: undefined as unknown as DbDriver })).toThrow(
-    /driver/,
-  );
-  expect(() => DbModule.forRoot({ schema: {}, driver: null as unknown as DbDriver })).toThrow(
-    /driver/,
-  );
-  expect(() =>
-    DbModule.forRoot({ schema: {}, driver: { open: "no" } as unknown as DbDriver }),
-  ).toThrow(/driver/);
-  for (const pingTimeoutMs of [0, 1.5, -1]) {
-    expect(() => DbModule.forRoot({ schema: {}, driver, pingTimeoutMs })).toThrow(/pingTimeoutMs/);
+it("rejects options that cannot work", () => {
+  const driver = fakeDriver({});
+  for (const options of [
+    { schema: null, driver },
+    { schema: 1, driver },
+    { schema: [], driver },
+    { schema },
+    { schema, driver: { open: driver } },
+    { schema, driver, pingTimeoutMs: 0 },
+    { schema, driver, pingTimeoutMs: 1.5 },
+  ]) {
+    expect(() => defineDb(options as DbOptions<typeof schema, object>)).toThrow(
+      expect.objectContaining({ code: DB_INVALID_CONFIG }),
+    );
   }
 });
