@@ -18,7 +18,7 @@ async function add() {
   <main>
     <h1>Notes</h1>
     <form @submit.prevent="add">
-      <label>New note <input v-model="text" required /></label>
+      <label>New note <input v-model="text" maxlength="2000" required /></label>
       <button>Add</button>
     </form>
     <p v-if="failure" role="alert">{{ failure }}</p>
