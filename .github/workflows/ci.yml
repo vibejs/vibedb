@@ -10,6 +10,14 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -20,4 +28,10 @@ jobs:
           install: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm test:postgres
+        env:
+          VIBEDB_TEST_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: pnpm examples:check
+      # Changes a file when the migrations of the example are behind its schema.
+      - run: pnpm --filter ./examples/notes db:generate
       - run: git diff --exit-code
